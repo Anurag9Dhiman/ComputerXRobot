@@ -6,10 +6,10 @@ a pad, and a monitor whose screen is a live simulated desktop (text editor, file
 browser with an offline search engine, right-click menus). Key travel and mouse motion are
 mapped explicitly to UI events, tasks are checked against the desktop state, and every key
 legend, mouse button and piece of screen text is legible in camera images and comes with
-ground-truth boxes. On top of it sits **[ComputerXRobot-Bench v1.1](BENCHMARK.md)**: 9 tasks in
-4 difficulty levels, held-out content, scene shifts in layout, appearance and device dynamics,
-two observation tracks, and an evaluation harness with fixed episodes and confidence
-intervals.
+ground-truth boxes. On top of it sits **[ComputerXRobot-Bench](BENCHMARK.md)**: **13 task
+templates** in 4 difficulty levels (with a curated **50-task suite**, `benchmark list --suite`),
+held-out content, scene shifts in layout, appearance and device dynamics, two observation
+tracks, and an evaluation harness with fixed episodes and confidence intervals.
 
 Its **hard tier** adds realistic physics whose parameters are hidden and change every episode:
 
@@ -20,8 +20,11 @@ Its **hard tier** adds realistic physics whose parameters are hidden and change 
 - per-key forces, auto-repeat and double-click timing.
 
 An agent has to infer these from how the world responds. A **dynamics-prediction track**
-scores world models on predicting that response. A scripted oracle, a random agent, and
-behaviour-cloning baselines with and without history are included.
+scores world models on predicting that response. Baselines include a scripted oracle, a random
+agent, behaviour cloning with and without history, a recurrent GRU policy, and — new in v2 —
+a **learned online-adaptation agent** (`rma`, a recurrent policy with a privileged
+hidden-dynamics head), a **frozen-DINOv2 vision baseline** (`dino-vbc`) and a **fine-tuned
+SmolVLA** vision-language-action baseline (`smolvla`, via lerobot).
 
 ![What a model sees while the robot works: the keyboard, screen and mouse close-up cameras with every key legend, screen string, the L/R mouse buttons and the cursor labelled; the key or button being pressed is highlighted](docs/demo.gif)
 
@@ -40,16 +43,27 @@ instead (`docs/dashboard.png`).*
 ## Benchmark
 
 ```bash
-python -m benchmark list                                    # tasks, splits, tracks
+python -m benchmark list                                    # 13 tasks, splits, tracks
+python -m benchmark list --suite                            # the 50-task curated suite
 python -m benchmark run --agent oracle --all-test --workers 8
+python -m benchmark run --agent oracle --suite --split test --workers 8   # the 50-task suite
 python -m benchmark run --agent my_agent:MyAgent --all-test --workers 8   # your agent
 python -m benchmark report results/*.json --table splits --format latex
 python -m benchmark run --agent oracle --all-hard --workers 8        # hard tier
 python -m benchmark report results/*.json --table hard
 python -m benchmark ablate --agent oracle --workers 8                # dynamics ablation
 python -m benchmark run --agent adaptive --all-hard --workers 8      # non-privileged expert
+python -m benchmark run --agent rma:checkpoints/rma_s0.pt --all-hard # learned online adaptation
 python -m benchmark.world_model evaluate                             # dynamics-prediction track
 ```
+
+> **v2 (in progress):** the benchmark was scaled from 9 to **13 task templates** (adding
+> `switch_app`, `append_text`, `close_via_menu`, `edit_text`) plus a curated 50-task suite, and
+> new learned agents were added (`rma`, `dino-vbc`, `smolvla`). The published tables below are
+> the v1.1 five-seed results **on the original 9 tasks**; the 13-task / 50-suite results and the
+> new agents are being regenerated (see `scripts/sbatch_*.sh`). Early hard-tier finding on the
+> 13-task set: the non-privileged **adaptive expert still reaches ~99.6 OOD** (the hidden-dynamics
+> gap stays closable) and `rma` improves over `bc-gru` out of distribution.
 
 Bench Score (success % averaged over the 9 tasks; `bc` = mean over 5 seeds; every score with
 its 95% bootstrap interval over seeds and episodes):
@@ -106,7 +120,7 @@ agent are in **[BENCHMARK.md](BENCHMARK.md)**.
 | Legibility: readable key legends, "L"/"R" mouse buttons and screen text in close-up cameras, plus ground-truth boxes/labels for each part | ✅ checked by `tests/test_legibility.py` |
 | Scripted expert for every task (type, search, open result, open app, clear text via right-click) | ✅ 100% success, no wrong keys / clicks / collisions |
 | Data collection → behaviour cloning → evaluation on unseen tasks | ✅ baseline (see [Benchmark](#benchmark)) |
-| Benchmark: 9 tasks in 4 levels, scene variation (layout / visual / dynamics), fixed test splits, `state` and `vision` tracks, parallel harness with bootstrap CIs, LaTeX tables | ✅ `benchmark/`, [BENCHMARK.md](BENCHMARK.md) |
+| Benchmark: 13 tasks in 4 levels (+ a curated 50-task suite), scene variation (layout / visual / dynamics), fixed test splits, `state` and `vision` tracks, parallel harness with bootstrap CIs, LaTeX tables | ✅ `benchmark/`, [BENCHMARK.md](BENCHMARK.md) |
 | Hard tier: realistic physics with hidden per-episode dynamics (latency, acceleration, rotating mouse, sag, noise, per-key forces, auto-repeat, double-click) | ✅ `environment/dynamics.py`, `hard_*` splits |
 | Dynamics-prediction (world-model) track | ✅ `benchmark/world_model.py` |
 | DAgger baselines (privileged oracle → student) and single-factor dynamics ablation | ✅ `scripts/run_hard_dagger.sh`, `benchmark/ablation.py` |
@@ -114,7 +128,8 @@ agent are in **[BENCHMARK.md](BENCHMARK.md)**.
 | Statistics: 5 seeds, bootstrap intervals over seeds and episodes, IQM, probability of improvement | ✅ `benchmark/stats.py`, `report --table aggregate\|compare` |
 | Packaging: `pip install -e .`, `cxr-bench` command, Dockerfile, GPU runbook | ✅ `pyproject.toml`, [docs/GPU.md](docs/GPU.md); the Docker image has not been built or tested yet |
 | Non-privileged expert with online system identification (solvability of the hard tier from observations) | ✅ `learning/adaptive.py`, `scripts/run_adaptive.sh` |
-| Vision-track learned agent | ⏳ pipeline ready (`learning/vision.py`, `scripts/run_vision.sh`, `vision_subgoal` diagnostic track); a full training run needs a server GPU, so no result yet: `sh scripts/run_gpu.sh` ([docs/GPU.md](docs/GPU.md)) |
+| Learned online adaptation (`rma`): recurrent policy with a privileged hidden-dynamics head | ✅ `learning/rma.py`, `scripts/sbatch_rma.sh`, `scripts/sbatch_dagger.sh` |
+| Vision-track learned agents: from-scratch CNN (`vision-bc`), frozen-DINOv2 (`dino-vbc`), fine-tuned SmolVLA (`smolvla`) | ⏳ pipelines ready & validated (`learning/vision.py`, `learning/vision_dino.py`, `learning/smolvla_*.py`); full runs need a server GPU — `scripts/sbatch_vision.sh`, `sbatch_dino.sh`, `sbatch_smolvla.sh` |
 | Gymnasium API: registered envs, state/pixel observations, seeding, vector envs, render modes | ✅ `environment/gym_env.py` |
 | RL (PPO/SAC) | ⏳ Gymnasium env and shaped reward are ready; no RL trainer yet |
 
@@ -177,13 +192,14 @@ python main.py train --data data/demos.npz --out checkpoints/bc.pt  # ~10 s on C
 python main.py evaluate --policy bc --checkpoint checkpoints/bc.pt --split both --episodes 10
 python main.py demo --policy bc --checkpoint checkpoints/bc.pt --task search --display
 
-python -m pytest -q                                              # 68 tests, ~90 s
+python -m pytest -q                                              # 83 tests, ~3.5 min
 ```
 
-Tasks (`--task`): `type_key`, `open_app`, `close_window`, `type_text`, `clear_text`, `open_file`,
-`search`, `open_result`, `write_note`.
-`--text` is the character, string, query, app name or (for `clear_text`) the editor's
-starting text; without it the first test-split item is used.
+Tasks (`--task`): `type_key`, `open_app`, `close_window`, `switch_app`, `type_text`, `clear_text`,
+`open_file`, `append_text`, `close_via_menu`, `search`, `open_result`, `edit_text`, `write_note`.
+`--text` is the character, string, query, app name, the editor's starting text, or a `"from=>to"`
+/ `"wrong=>correct"` pair (for `switch_app` / `edit_text`); without it the first test-split item
+is used.
 
 ## Seeing and reading the devices
 
@@ -358,7 +374,10 @@ learning/
   policy.py            behaviour cloning (MLP + optional CNN encoders, optional history)
   recurrent.py         recurrent behaviour cloning (GRU over the episode, `bc-gru`)
   adaptive.py          non-privileged expert with online identification of the dynamics
+  rma.py               learned online adaptation: recurrent policy + privileged dynamics head
   vision.py            behaviour cloning from pixels (vision track)
+  vision_dino.py       vision baseline with a frozen pretrained DINOv2 encoder (dino-vbc)
+  smolvla_convert.py   demonstrations -> LeRobotDataset; smolvla_agent.py: SmolVLA eval agent
 evaluation/
   task_success.py      episode runner, task suites
   metrics.py           success rate, time, wrong keys, failed clicks, collisions

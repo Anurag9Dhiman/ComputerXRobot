@@ -75,8 +75,8 @@ def low_dim_features(obs: dict) -> np.ndarray:
     put(float(obs["click_button"] == "right"))
     put((obs["mouse_button"] - obs["tool_pos"]) * 10.0)
     put((obs["keyboard_pos"] - obs["tool_pos"]) * 10.0)
-    if obs["expected_char"] is not None:
-        f[i + CHAR_INDEX[obs["expected_char"]]] = 1.0
+    if obs["expected_char"] is not None and obs["expected_char"] in CHAR_INDEX:
+        f[i + CHAR_INDEX[obs["expected_char"]]] = 1.0  # non-typeable chars leave the one-hot empty
     i += len(KEYS)
     assert i == FEATURE_DIM
     return f
@@ -152,6 +152,7 @@ class Demonstrations:
     images: dict[str, np.ndarray]  # name -> (N, H, W, 3) uint8 (may be empty)
     task_specs: list[dict]  # one per episode
     actions: np.ndarray | None = None  # (N, 4) commanded actions, normalised (for history inputs)
+    dynamics: np.ndarray | None = None  # (n_episodes, DYNAMICS_DIM) privileged hidden-dynamics labels
 
     def __len__(self) -> int:
         return len(self.targets)
@@ -166,6 +167,7 @@ class Demonstrations:
             episode=self.episode,
             task_specs=np.array([json.dumps(s) for s in self.task_specs]),
             **({"actions": self.actions} if self.actions is not None else {}),
+            **({"dynamics": self.dynamics} if self.dynamics is not None else {}),
             **{f"image_{k}": v for k, v in self.images.items()},
         )
 
@@ -175,7 +177,8 @@ class Demonstrations:
         images = {k[len("image_"):]: z[k] for k in z.files if k.startswith("image_")}
         specs = [json.loads(s) for s in z["task_specs"]]
         actions = z["actions"] if "actions" in z.files else None
-        return cls(z["features"], z["targets"], z["episode"], images, specs, actions)
+        dynamics = z["dynamics"] if "dynamics" in z.files else None
+        return cls(z["features"], z["targets"], z["episode"], images, specs, actions, dynamics)
 
     @classmethod
     def concatenate(cls, parts: list["Demonstrations"]) -> "Demonstrations":
@@ -191,6 +194,7 @@ class Demonstrations:
             {k: np.concatenate([p.images[k] for p in parts]) for k in keys},
             [s for p in parts for s in p.task_specs],
             np.concatenate([p.actions for p in parts]) if all(p.actions is not None for p in parts) else None,
+            np.concatenate([p.dynamics for p in parts]) if all(p.dynamics is not None for p in parts) else None,
         )
 
 
@@ -224,10 +228,12 @@ def collect_demonstrations(
     record_every  record one step in this many (the rollout and its perturbations are
                   unchanged; consecutive frames are nearly identical)
     """
+    from environment.dynamics import NOMINAL_DYNAMICS, dynamics_vector
+
     rng = np.random.default_rng(seed)
     expert = ScriptedPolicy(env)
     max_step = env.config.max_step
-    feats, targets, actions, eps, specs = [], [], [], [], []
+    feats, targets, actions, eps, specs, dyn_labels = [], [], [], [], [], []
     raw_images = IMAGE_KEYS if with_images and observe is None else ()  # recorded straight from obs
     images: dict[str, list] = {k: [] for k in raw_images}
     for i, task in enumerate(tasks):
@@ -275,6 +281,7 @@ def collect_demonstrations(
             actions += ep_actions
             eps += [len(specs)] * len(ep_targets)
             specs.append(task.spec())
+            dyn_labels.append(dynamics_vector(dynamics[i]) if dynamics else dynamics_vector(env.dynamics))
             for k, v in ep_imgs.items():
                 images.setdefault(k, []).extend(v)
     return Demonstrations(
@@ -284,4 +291,5 @@ def collect_demonstrations(
         {k: np.asarray(v, np.uint8) if observe is None else np.stack(v) for k, v in images.items() if v},
         specs,
         np.asarray(actions, np.float32).reshape(-1, 4),
+        np.asarray(dyn_labels, np.float32).reshape(-1, len(dynamics_vector(NOMINAL_DYNAMICS))),
     )

@@ -64,6 +64,36 @@ class HiddenDynamics:
 
 NOMINAL_DYNAMICS = HiddenDynamics()
 
+# A fixed-length, roughly [0, 1]-normalised summary of the hidden dynamics, used as the
+# privileged regression target for the learned online-adaptation agent (learning/rma.py).
+# Per-key arrays are summarised by their mean; values beyond the training range exceed 1,
+# which is informative. Order is fixed; DYNAMICS_DIM is its length.
+DYNAMICS_LABELS = ("action_delay", "action_noise", "obs_noise", "display_latency", "sag",
+                   "pointer_accel", "mouse_yaw", "key_stiffness", "key_actuation",
+                   "autorepeat", "double_click")
+DYNAMICS_DIM = len(DYNAMICS_LABELS)
+
+
+def dynamics_vector(d: "HiddenDynamics") -> np.ndarray:
+    """Normalised hidden-dynamics summary (DYNAMICS_DIM,). Nominal physics maps to ~0."""
+    def _mean(x, default):
+        return float(np.mean(x)) if x is not None else default
+    autorepeat = 0.0 if np.isinf(d.autorepeat_delay) else (0.6 - min(max(d.autorepeat_delay, 0.25), 0.6)) / 0.35
+    double_click = 0.0 if d.double_click_time is None else (0.5 - min(max(d.double_click_time, 0.28), 0.5)) / 0.22
+    return np.array([
+        d.action_delay / 5.0,
+        d.action_noise / 5e-4,
+        d.obs_noise / 8e-4,
+        d.display_latency / 6.0,
+        (1.0 - d.gravcomp) / 0.15,
+        d.pointer_accel / 1.2,
+        abs(d.mouse_yaw) / 0.4,
+        (_mean(d.key_stiffness, 1.0) - 0.8) / 1.1,
+        (_mean(d.key_actuation, 0.6) - 0.5) / 0.35,
+        autorepeat,
+        double_click,
+    ], dtype=np.float32)
+
 
 def sample_dynamics(distribution: str, rng: np.random.Generator, n_keys: int) -> HiddenDynamics:
     if distribution == "none":

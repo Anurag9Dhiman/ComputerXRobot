@@ -68,7 +68,7 @@ def proprio(obs: dict) -> np.ndarray:
 
 def subgoal(obs: dict) -> np.ndarray:
     f = np.zeros(SUBGOAL_DIM, np.float32)
-    if obs.get("expected_char") is not None:
+    if obs.get("expected_char") is not None and obs["expected_char"] in CHAR_INDEX:
         f[CHAR_INDEX[obs["expected_char"]]] = 1.0
     target = obs.get("click_target_px")
     if target is not None:

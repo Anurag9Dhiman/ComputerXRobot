@@ -28,6 +28,13 @@ from environment.variation import DISTRIBUTIONS
 
 def cmd_list(args) -> int:
     print(f"{BENCHMARK_NAME} v{BENCHMARK_VERSION}\n")
+    if getattr(args, "suite", False):
+        from benchmark.suite import CURATED_SUITE, SUITE_SEEDS
+        print(f"Curated task suite: {len(CURATED_SUITE)} tasks x {SUITE_SEEDS} seeds per split\n")
+        for i, (task, text) in enumerate(CURATED_SUITE):
+            ex = make_task(task, text)
+            print(f"  {i + 1:2d}. L{TASKS[task].level} {task:14s} {ex.instruction}")
+        return 0
     print("Tasks")
     for name in TASK_ORDER:
         cls, content = TASKS[name], CONTENT_SPLITS[name]
@@ -57,7 +64,7 @@ def cmd_run(args) -> int:
         out = Path(args.out_dir) / f"{tag}_{split}.json"
         print(f"{args.agent} on {split} ({args.per_task} episodes per task, {args.workers} workers)")
         result = evaluate(args.agent, split, track=args.track, tasks=args.tasks, per_task=args.per_task,
-                          workers=args.workers, out=out, name=args.name)
+                          workers=args.workers, out=out, name=args.name, suite=args.suite)
         s = result["summary"]
         lo, hi = s["score_ci"]
         print(f"  Bench Score {100 * s['score']:.1f} (95% CI {100 * lo:.1f}-{100 * hi:.1f})   "
@@ -108,7 +115,9 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m benchmark", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("list", help="tasks, splits, tracks").set_defaults(func=cmd_list)
+    pl = sub.add_parser("list", help="tasks, splits, tracks")
+    pl.add_argument("--suite", action="store_true", help="list the 50-task curated suite instead")
+    pl.set_defaults(func=cmd_list)
 
     p = sub.add_parser("run", help="evaluate an agent")
     p.add_argument("--agent", required=True, help="random | oracle | adaptive | fixed | bc:<checkpoint> | vbc:<checkpoint> | <module>:<Class>")
@@ -117,6 +126,7 @@ def main(argv=None) -> int:
     p.add_argument("--all-hard", action="store_true", help="hard_test and hard_test_ood (plus any --split)")
     p.add_argument("--track", choices=list(TRACKS), help="default: the agent's own track")
     p.add_argument("--tasks", nargs="+", choices=TASK_ORDER, help="subset of tasks (not a benchmark result)")
+    p.add_argument("--suite", action="store_true", help="evaluate the 50-task curated suite (CURATED_SUITE)")
     p.add_argument("--per-task", type=int, default=EPISODES_PER_TASK,
                    help=f"episodes per task (official: {EPISODES_PER_TASK})")
     p.add_argument("--workers", type=int, default=1)

@@ -148,10 +148,86 @@ class VisionBCAgent(Agent):
         return self.policy.act(obs)
 
 
+class RMAAgent(Agent):
+    """Learned online adaptation: a recurrent policy trained with a privileged dynamics head
+    (learning/rma.py). State track; identifies the hidden dynamics online, like the scripted
+    adaptive expert, but learned end to end."""
+
+    name = "rma"
+    track = "state"
+
+    def __init__(self, env, checkpoint: str):
+        super().__init__(env)
+        from learning.rma import RMAPolicy
+
+        self.policy = RMAPolicy(checkpoint, env.config.max_step, device="cpu")
+        self.checkpoint = checkpoint
+
+    def reset(self, instruction, seed):
+        self.policy.reset()
+
+    def act(self, obs):
+        return self.policy.act(obs)
+
+
+class DinoVisionAgent(Agent):
+    """Vision track with a frozen pretrained DINOv2 encoder (learning/vision_dino.py); uses the
+    GPU at inference if one is available (the encoder is heavy)."""
+
+    name = "dino-vbc"
+    track = "vision"
+
+    def __init__(self, env, checkpoint: str):
+        super().__init__(env)
+        from learning.vision_dino import DinoVisionPolicy
+
+        self.policy = DinoVisionPolicy(checkpoint, env.config.max_step, device="auto")
+        self.checkpoint = checkpoint
+
+    def reset(self, instruction, seed):
+        self.policy.reset()
+
+    def act(self, obs):
+        return self.policy.act(obs)
+
+
+class SmolVLAAgent(Agent):
+    """A fine-tuned SmolVLA vision-language-action policy (learning/smolvla_agent.py); vision
+    track. Runs only in the lerobot env (which also runs the sim)."""
+
+    name = "smolvla"
+    track = "vision"
+
+    def __init__(self, env, checkpoint: str):
+        super().__init__(env)
+        from learning.smolvla_agent import SmolVLAPolicyRunner
+
+        self.policy = SmolVLAPolicyRunner(checkpoint, env.config.max_step, device="auto")
+        self.checkpoint = checkpoint
+
+    def reset(self, instruction, seed):
+        self.policy.reset()
+
+    def act(self, obs):
+        return self.policy.act(obs)
+
+
 def agent_class(spec: str):
     """(class, extra constructor kwargs) for an agent spec, without building an env."""
     if spec == "random":
         return RandomAgent, {}
+    if spec.startswith("dinovbc:"):
+        if not Path(spec[8:]).exists():
+            raise FileNotFoundError(spec[8:])
+        return DinoVisionAgent, {"checkpoint": spec[8:]}
+    if spec.startswith("smolvla:"):
+        if not Path(spec[8:]).exists():
+            raise FileNotFoundError(spec[8:])
+        return SmolVLAAgent, {"checkpoint": spec[8:]}
+    if spec.startswith("rma:"):
+        if not Path(spec[4:]).exists():
+            raise FileNotFoundError(spec[4:])
+        return RMAAgent, {"checkpoint": spec[4:]}
     if spec == "oracle":
         return OracleAgent, {}
     if spec == "adaptive":

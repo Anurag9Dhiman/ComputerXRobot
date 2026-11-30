@@ -223,3 +223,7 @@ __marimo__/
 data/
 checkpoints/
 outputs/
+
+# SLURM logs and driver state
+logs/
+.driver/

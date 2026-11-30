@@ -26,7 +26,7 @@ import environment  # noqa: F401  (MUJOCO_GL / pygame env vars before mujoco is 
 from benchmark import BENCHMARK_NAME, BENCHMARK_VERSION
 from benchmark.agents import Agent, agent_class, default_name, make_agent
 from benchmark.metrics import summarize
-from benchmark.suite import EPISODES_PER_TASK, SPLITS, EpisodeSpec, episodes
+from benchmark.suite import EPISODES_PER_TASK, SPLITS, EpisodeSpec, curated_episodes, episodes
 from benchmark.tracks import Track, get_track
 from environment.computer_env import ComputerUseEnv
 
@@ -178,13 +178,16 @@ def metadata(workers: int) -> dict:
 
 
 def evaluate(agent_spec: str, split: str, track: str | None = None, tasks=None, per_task: int = EPISODES_PER_TASK,
-             workers: int = 1, out: str | Path | None = None, verbose: bool = True, name: str | None = None) -> dict:
+             workers: int = 1, out: str | Path | None = None, verbose: bool = True, name: str | None = None,
+             suite: bool = False) -> dict:
     """Evaluate an agent on a split; returns (and optionally writes) the result dict. `name`
-    groups results in reports (e.g. the seeds of one recipe); default: default_name(agent)."""
+    groups results in reports (e.g. the seeds of one recipe); default: default_name(agent).
+    With `suite`, evaluate the 50-task curated suite (benchmark/suite.CURATED_SUITE) instead of
+    the procedural per-task episodes."""
     cls, _ = agent_class(agent_spec)
     track_name = track or cls.track
     physics = SPLITS[split].physics
-    specs = episodes(split, tasks, per_task)
+    specs = curated_episodes(split) if suite else episodes(split, tasks, per_task)
     t0 = time.time()
     records: list[dict] = []
 

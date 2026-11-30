@@ -173,6 +173,10 @@ def load_policy(checkpoint: str | Path, max_step: float, device: str = "auto"):
         from learning.recurrent import RecurrentBCPolicy
 
         return RecurrentBCPolicy(checkpoint, max_step, device="cpu" if device == "auto" else device)
+    if ckpt.get("kind") == "rma":
+        from learning.rma import RMAPolicy
+
+        return RMAPolicy(checkpoint, max_step, device="cpu" if device == "auto" else device)
     return BCPolicy(checkpoint, max_step, device)
 
 
